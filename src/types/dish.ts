@@ -11,6 +11,7 @@ export interface Dish {
   name: string;
   restaurant: string;
   distance: string;
+  address?: string;
   prepTime: string;
   price: number;
   originalPrice?: number;

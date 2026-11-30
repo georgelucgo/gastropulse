@@ -1,15 +1,17 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Order } from "@/types/order";
+import type { Dish } from "@/types/dish";
 import { MOCK_DISHES } from "@/data/mockDishes";
 import { Colors } from "@/constants/theme";
 
 interface OrderCardProps {
   order: Order;
+  dish?: Dish;
   onAdvance?: () => void;
 }
 
-export default function OrderCard({ order, onAdvance }: OrderCardProps) {
-  const dish = MOCK_DISHES.find((item) => item.id === order.dishId);
+export default function OrderCard({ order, dish: prato, onAdvance }: OrderCardProps) {
+  const dish = prato || MOCK_DISHES.find((item) => item.id === order.dishId);
 
   const statusText = {
     received: "Recebido",
