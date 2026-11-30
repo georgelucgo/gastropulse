@@ -1,110 +1,146 @@
-import React, { useState } from 'react';
-import {
-  View,
-  ScrollView,
-  StyleSheet,
-  Share,
-  Alert,
-} from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { Colors } from '@/constants/theme';
-import { MOCK_DISHES } from '@/data/mockDishes';
-import { DishHeader } from '@/components/dish/DishHeader';
-import { DishImageCarousel } from '@/components/dish/DishImageCarousel';
-import { DishInfoCard } from '@/components/dish/DishInfoCard';
-import { NutritionalLockSection } from '@/components/dish/NutritionalLockSection';
-import { ProSubscriptionModal } from '@/components/dish/ProSubscriptionModal';
+import { useEffect, useState } from "react";
+import { Alert, Image, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Colors } from "@/constants/theme";
+import { MOCK_DISHES } from "@/data/mockDishes";
+import ProModal from "@/components/ProModal";
 
-export default function DishDetailsScreen() {
+export default function DetalhePrato() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { width } = useWindowDimensions();
+  const prato = MOCK_DISHES.find(item => item.id === id);
+  const [favorito, setFavorito] = useState(false);
+  const [isPro, setIsPro] = useState(false);
+  const [modalAberto, setModalAberto] = useState(false);
+  const [fotoAtual, setFotoAtual] = useState(0);
 
-  // Find dish or fallback to the first
-  const dish = MOCK_DISHES.find((d) => d.id === id) || MOCK_DISHES[0];
-
-  const [isFavorite, setIsFavorite] = useState(dish.isFavorite ?? false);
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [modalVisible, setModalVisible] = useState(false);
-
-  const carouselImages =
-    dish.gallery && dish.gallery.length > 0 ? dish.gallery : [dish.image];
-
-  const handleShare = async () => {
-    try {
-      await Share.share({
-        message: `Confira este prato incrível no GastroPulse: ${dish.name} do ${dish.restaurant} por apenas R$ ${dish.price.toFixed(2).replace('.', ',')}!`,
-      });
-    } catch {
-      Alert.alert('Compartilhar', 'Não foi possível abrir o menu de compartilhamento.');
+  useEffect(() => {
+    async function carregar() {
+      try {
+        const [salvos, pro] = await Promise.all([
+          AsyncStorage.getItem("gp_favoritos"),
+          AsyncStorage.getItem("gp_pro"),
+        ]);
+        const ids: string[] | null = salvos ? JSON.parse(salvos) : null;
+        setFavorito(ids ? ids.includes(id) : !!prato?.isFavorite);
+        setIsPro(pro === "true");
+      } catch (erro) {
+        console.log("Erro ao carregar detalhes", erro);
+      }
     }
-  };
+    carregar();
+  }, [id]);
 
-  const handleActivatePro = () => {
-    setIsUnlocked(true);
-    setModalVisible(false);
-    Alert.alert(
-      'GastroPulse Pass Ativado! 🎉',
-      'Informações nutricionais e alérgenos desbloqueados com sucesso para este prato.'
+  if (!prato) {
+    return (
+      <View style={styles.tela}>
+        <Text style={styles.titulo}>Prato não encontrado.</Text>
+        <Pressable onPress={() => router.back()}><Text style={styles.botaoClaro}>Voltar</Text></Pressable>
+      </View>
     );
-  };
+  }
+
+  const fotos = prato.gallery?.length ? prato.gallery : [prato.image];
+
+  async function favoritar() {
+    const salvo = await AsyncStorage.getItem("gp_favoritos");
+    const ids: string[] = salvo ? JSON.parse(salvo) : MOCK_DISHES.filter(item => item.isFavorite).map(item => item.id);
+    const novos = ids.includes(prato.id) ? ids.filter(item => item !== prato.id) : [...ids, prato.id];
+    await AsyncStorage.setItem("gp_favoritos", JSON.stringify(novos));
+    setFavorito(novos.includes(prato.id));
+  }
+
+  async function compartilhar() {
+    try {
+      await Share.share({ message: `Confira ${prato.name} do ${prato.restaurant} no GastroPulse!` });
+    } catch {
+      Alert.alert("Erro", "Não foi possível compartilhar.");
+    }
+  }
+
+  async function ativarPro() {
+    await AsyncStorage.setItem("gp_pro", "true");
+    setIsPro(true);
+    setModalAberto(false);
+    Alert.alert("PRO ativado!", "Assinatura de demonstração ativada.");
+  }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <View style={styles.tela}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <View style={styles.barra}>
+          <Pressable onPress={() => router.back()}><Text style={styles.voltar}>‹ Voltar</Text></Pressable>
+          <Pressable onPress={compartilhar}><Text style={styles.voltar}>Compartilhar ↗</Text></Pressable>
+        </View>
 
-      {/* Floating Top Navigation Header */}
-      <DishHeader
-        isFavorite={isFavorite}
-        onBack={() => router.back()}
-        onToggleFavorite={() => setIsFavorite(!isFavorite)}
-        onShare={handleShare}
-      />
+        <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={evento => setFotoAtual(Math.round(evento.nativeEvent.contentOffset.x / width))}>
+          {fotos.map((foto, index) => (
+            <Image key={index} source={typeof foto === "string" ? { uri: foto } : foto}
+              style={{ width, height: 280 }} resizeMode="cover" />
+          ))}
+        </ScrollView>
+        {fotos.length > 1 && <Text style={styles.contador}>Foto {fotoAtual + 1} de {fotos.length}</Text>}
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-      >
-        {/* Hero Photo Carousel with Pagination Dots */}
-        <DishImageCarousel images={carouselImages} />
+        <View style={styles.conteudo}>
+          <Text style={styles.titulo}>{prato.name}</Text>
+          <Text style={styles.cinza}>{prato.restaurant} • {prato.distance}</Text>
+          <View style={styles.linha}>
+            <Text style={styles.preco}>R$ {prato.price.toFixed(2).replace(".", ",")}</Text>
+            <Text style={styles.cinza}>⏱ {prato.prepTime}</Text>
+          </View>
 
-        {/* Dish Info Card (Title, Subtitle, Price, Time, Action Buttons) */}
-        <DishInfoCard
-          dish={dish}
-          isFavorite={isFavorite}
-          onToggleFavorite={() => setIsFavorite(!isFavorite)}
-          onShare={handleShare}
-        />
+          <Pressable onPress={favoritar} style={styles.botaoBorda}>
+            <Text style={styles.botaoClaro}>{favorito ? "♥ Remover dos favoritos" : "♡ Salvar nos favoritos"}</Text>
+          </Pressable>
+          <Text style={styles.descricao}>{prato.description}</Text>
 
-        {/* Nutritional & Allergens Section with PRO Lock */}
-        <NutritionalLockSection
-          info={dish.nutritionalInfo}
-          isUnlocked={isUnlocked}
-          onUnlockPress={() => setModalVisible(true)}
-        />
+          <Text style={styles.secao}>Informações nutricionais e alérgenos</Text>
+          <View style={styles.nutricao}>
+            {prato.nutritionalInfo ? (
+              <View style={!isPro && { opacity: 0.12 }}>
+                <Text style={styles.cinza}>Calorias: {prato.nutritionalInfo.calories}</Text>
+                <Text style={styles.cinza}>Carboidratos: {prato.nutritionalInfo.carbs}</Text>
+                <Text style={styles.cinza}>Proteínas: {prato.nutritionalInfo.protein}</Text>
+                <Text style={styles.cinza}>Gorduras: {prato.nutritionalInfo.fat}</Text>
+                <Text style={styles.cinza}>Alérgenos: {prato.nutritionalInfo.allergens.join(", ")}</Text>
+              </View>
+            ) : <Text style={styles.cinza}>Dados nutricionais não disponíveis.</Text>}
+            {!isPro && (
+              <View style={styles.bloqueio}>
+                <Text style={styles.bloqueioTexto}>🔒 Exclusivo GastroPulse Pass</Text>
+                <Pressable style={styles.botao} onPress={() => setModalAberto(true)}>
+                  <Text style={styles.botaoTexto}>Desbloquear com PRO</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
       </ScrollView>
-
-      {/* GastroPulse Pass Subscription / Unlock Modal */}
-      <ProSubscriptionModal
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        onActivateDemo={handleActivatePro}
-      />
+      <ProModal visible={modalAberto} onClose={() => setModalAberto(false)} onActivate={ativarPro} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 40,
-  },
+  tela: { flex: 1, backgroundColor: Colors.background },
+  barra: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16 },
+  voltar: { color: Colors.primary, fontSize: 15, fontWeight: "700" },
+  contador: { textAlign: "center", marginVertical: 8, color: Colors.textSecondary },
+  conteudo: { padding: 20 },
+  titulo: { fontSize: 24, fontWeight: "800", color: Colors.text, marginBottom: 6 },
+  cinza: { fontSize: 14, color: Colors.textSecondary, lineHeight: 23 },
+  linha: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginVertical: 16 },
+  preco: { fontSize: 24, fontWeight: "800", color: Colors.primary },
+  botaoBorda: { borderWidth: 1, borderColor: Colors.primary, borderRadius: 12, alignItems: "center", padding: 12, marginBottom: 14 },
+  botaoClaro: { color: Colors.primary, fontWeight: "700" },
+  descricao: { color: Colors.textSecondary, fontSize: 14, lineHeight: 22, marginTop: 4, marginBottom: 24 },
+  secao: { fontSize: 17, fontWeight: "800", color: Colors.text, marginBottom: 12 },
+  nutricao: { backgroundColor: "white", borderRadius: 14, padding: 18, minHeight: 160, justifyContent: "center" },
+  bloqueio: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", padding: 16, gap: 12 },
+  bloqueioTexto: { fontWeight: "800", color: Colors.text },
+  botao: { backgroundColor: Colors.primary, padding: 12, borderRadius: 12 },
+  botaoTexto: { color: "white", fontWeight: "700" },
 });
