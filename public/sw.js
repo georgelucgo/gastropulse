@@ -1,4 +1,4 @@
-const CACHE_NAME = "gastropulse-v8";
+const CACHE_NAME = "gastropulse-v11";
 
 const FILES_TO_CACHE = [
   "/",
@@ -249,6 +249,7 @@ async function sincronizarPedidos() {
 
   const clientes = await self.clients.matchAll({
     type: "window",
+    includeUncontrolled: true,
   });
 
   clientes.forEach((cliente) => {

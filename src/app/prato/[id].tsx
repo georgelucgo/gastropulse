@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Alert,
   Image,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -29,6 +31,9 @@ export default function DetalhePrato() {
   const [isPro, setIsPro] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [fotoAtual, setFotoAtual] = useState(0);
+  const [zoomAberto, setZoomAberto] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [aviso, setAviso] = useState("");
 
   useEffect(() => {
     async function carregar() {
@@ -94,11 +99,23 @@ export default function DetalhePrato() {
   async function compartilhar() {
     if (!prato) return;
     try {
-      await Share.share({
-        message: `Confira ${prato.name} do ${prato.restaurant} no GastroPulse!`,
-      });
-    } catch {
-      Alert.alert("Erro", "Não foi possível compartilhar.");
+      const texto = `Confira ${prato.name} do ${prato.restaurant} no GastroPulse!`;
+      if (Platform.OS === "web") {
+        const url = window.location.href;
+        if (typeof navigator.share === "function") {
+          await navigator.share({ title: prato.name, text: texto, url });
+        } else if (navigator.clipboard) {
+          await navigator.clipboard.writeText(`${texto} ${url}`);
+          setAviso("Link copiado!");
+        } else {
+          window.prompt("Copie o link do prato:", url);
+        }
+      } else {
+        await Share.share({ message: texto });
+      }
+    } catch (erro) {
+      if (erro instanceof Error && erro.name === "AbortError") return;
+      setAviso("Não foi possível compartilhar.");
     }
   }
 
@@ -121,13 +138,15 @@ export default function DetalhePrato() {
           </Pressable>
         </View>
 
+        {!!aviso && <Text style={styles.contador}>{aviso}</Text>}
         <ScrollView
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={(evento) =>
+          onScroll={(evento) =>
             setFotoAtual(Math.round(evento.nativeEvent.contentOffset.x / width))
           }
+          scrollEventThrottle={100}
         >
           {fotos.map((foto, index) => (
             <Image
@@ -145,6 +164,21 @@ export default function DetalhePrato() {
           </Text>
         )}
 
+        <Pressable
+          style={[styles.botaoBorda, { marginHorizontal: 20 }]}
+          onPress={() => {
+            if (!isPro) {
+              setModalAberto(true);
+              return;
+            }
+            setZoom(1);
+            setZoomAberto(true);
+          }}
+        >
+          <Text style={styles.botaoClaro}>
+            🔍 {isPro ? "Ampliar foto" : "Zoom exclusivo PRO"}
+          </Text>
+        </Pressable>
         <View style={styles.conteudo}>
           <Text style={styles.titulo}>{prato.name}</Text>
           <Text style={styles.cinza}>
@@ -208,6 +242,46 @@ export default function DetalhePrato() {
           </View>
         </View>
       </ScrollView>
+      <Modal
+        visible={zoomAberto}
+        onRequestClose={() => setZoomAberto(false)}
+        animationType="fade"
+      >
+        <View style={{ flex: 1, backgroundColor: "#111", paddingTop: 35 }}>
+          <View style={styles.barra}>
+            <Pressable onPress={() => setZoomAberto(false)}>
+              <Text style={{ color: "white" }}>Fechar</Text>
+            </Pressable>
+            <Pressable onPress={() => setZoom((z) => Math.max(1, z - 0.5))}>
+              <Text style={{ color: "white" }}>− Zoom</Text>
+            </Pressable>
+            <Pressable onPress={() => setZoom((z) => Math.min(3, z + 0.5))}>
+              <Text style={{ color: "white" }}>+ Zoom</Text>
+            </Pressable>
+          </View>
+          <ScrollView>
+            <ScrollView horizontal>
+              <Image
+                source={
+                  typeof fotos[
+                    Math.min(fotos.length - 1, Math.max(0, fotoAtual))
+                  ] === "string"
+                    ? {
+                        uri: fotos[
+                          Math.min(fotos.length - 1, Math.max(0, fotoAtual))
+                        ] as string,
+                      }
+                    : (fotos[
+                        Math.min(fotos.length - 1, Math.max(0, fotoAtual))
+                      ] as number)
+                }
+                style={{ width: width * zoom, height: 400 * zoom }}
+                resizeMode="contain"
+              />
+            </ScrollView>
+          </ScrollView>
+        </View>
+      </Modal>
       <ProModal
         visible={modalAberto}
         onClose={() => setModalAberto(false)}

@@ -6,4 +6,5 @@ export interface Order {
   status: "received" | "preparing" | "delivering" | "delivered";
   createdAt: string;
   isSynced: boolean;
+  priority?: boolean;
 }

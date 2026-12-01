@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
+
 interface OrderCardProps {
   order: Order;
   dish?: Dish;
@@ -42,6 +43,9 @@ export default function OrderCard({
         <Text style={styles.status}>{statusText[order.status]}</Text>
       </View>
 
+      {order.priority && (
+        <Text style={styles.status}>PRO · Preparo prioritário</Text>
+      )}
       <View style={styles.linhaPrato}>
         <Image
           source={

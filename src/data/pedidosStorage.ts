@@ -100,7 +100,6 @@ export async function salvarPedidos(pedidos: Order[]): Promise<void> {
   });
 }
 
-// Registra a sincronização dos pedidos na Web.
 export async function registrarSincronizacao(): Promise<void> {
   if (Platform.OS !== "web") return;
   if (__DEV__) return;
@@ -114,9 +113,17 @@ export async function registrarSincronizacao(): Promise<void> {
     };
   };
 
+  // Registra a sincronização em segundo plano.
   if (registro.sync) {
-    await registro.sync.register("sincronizar-pedidos");
-  } else {
+    try {
+      await registro.sync.register("sincronizar-pedidos");
+    } catch (erro) {
+      console.error("Erro ao registrar Background Sync:", erro);
+    }
+  }
+
+  // Tenta sincronizar imediatamente quando estiver online.
+  if (navigator.onLine) {
     registration.active?.postMessage({
       type: "SINCRONIZAR_PEDIDOS",
     });

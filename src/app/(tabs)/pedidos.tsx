@@ -21,11 +21,11 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  Vibration,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 type Aba = "ativos" | "historico" | "salvos" | "cupons";
-
 export default function PedidosScreen() {
   const router = useRouter();
   const [aba, setAba] = useState<Aba>("ativos");
@@ -39,58 +39,47 @@ export default function PedidosScreen() {
   const [carregado, setCarregado] = useState(false);
   const [pratoId, setPratoId] = useState(MOCK_DISHES[0].id);
   const [quantidade, setQuantidade] = useState(1);
-
+  const [isPro, setIsPro] = useState(false);
   useEffect(() => {
     let ativo = true;
-
     async function carregar() {
       try {
         const dados = await carregarPedidos();
-
         if (ativo && dados) {
           setPedidos(dados);
         }
-
         if (ativo) setCarregado(true);
       } catch (erro) {
         console.error("Erro ao carregar pedidos:", erro);
       }
     }
-
     carregar();
-
     const cancelar = NetInfo.addEventListener((rede) =>
       setOnline(rede.isConnected !== false),
     );
-
     return () => {
       ativo = false;
       cancelar();
     };
   }, []);
-
   useEffect(() => {
     if (Platform.OS === "web") return;
-
     if (!carregado || !online) return;
-
     setPedidos((atuais) => {
       if (!atuais.some((p) => !p.isSynced)) return atuais;
-
       return atuais.map((p) => ({
         ...p,
         isSynced: true,
       }));
     });
   }, [online, carregado]);
-
   useFocusEffect(
     useCallback(() => {
       async function carregarExtras() {
         setPratos(await carregarPratos());
+        setIsPro((await AsyncStorage.getItem("gp_pro")) === "true");
         const salvos = await AsyncStorage.getItem("gp_favoritos");
         if (salvos) setFavoritos(JSON.parse(salvos));
-
         const dados = await AsyncStorage.getItem("gp_cupons");
         if (!dados) {
           setCupons([]);
@@ -102,11 +91,9 @@ export default function PedidosScreen() {
       carregarExtras();
     }, []),
   );
-
   // Guarda os pedidos e registra a sincronização.
   useEffect(() => {
     if (!carregado) return;
-
     async function salvar() {
       try {
         await salvarPedidos(pedidos);
@@ -117,26 +104,43 @@ export default function PedidosScreen() {
         console.error("Erro ao salvar ou sincronizar:", erro);
       }
     }
-
     salvar();
   }, [pedidos, carregado]);
-
   // Atualiza a tela quando os pedidos são sincronizados.
   useEffect(() => {
     if (Platform.OS !== "web") return;
     if (!("serviceWorker" in navigator)) return;
 
     async function receberMensagem(event: MessageEvent) {
-      if (event.data?.type === "PEDIDOS_SINCRONIZADOS") {
-        try {
-          const dados = await carregarPedidos();
+      if (event.data?.type !== "PEDIDOS_SINCRONIZADOS") return;
 
-          if (dados) {
-            setPedidos(dados);
-          }
-        } catch (erro) {
-          console.error("Erro ao atualizar pedidos:", erro);
-        }
+      try {
+        const dados = await carregarPedidos();
+
+        if (!dados) return;
+
+        setPedidos((atuais) => {
+          let alterou = false;
+
+          const atualizados = atuais.map((pedido) => {
+            const salvo = dados.find((p) => p.id === pedido.id);
+
+            if (salvo?.isSynced && !pedido.isSynced) {
+              alterou = true;
+
+              return {
+                ...pedido,
+                isSynced: true,
+              };
+            }
+
+            return pedido;
+          });
+
+          return alterou ? atualizados : atuais;
+        });
+      } catch (erro) {
+        console.error("Erro ao atualizar pedidos:", erro);
       }
     }
 
@@ -146,21 +150,17 @@ export default function PedidosScreen() {
       navigator.serviceWorker.removeEventListener("message", receberMensagem);
     };
   }, []);
-
   useEffect(() => {
     if (Platform.OS !== "web") return;
     if (!online || !carregado) return;
-
     registrarSincronizacao().catch((erro) => {
       console.error("Erro na sincronização:", erro);
     });
   }, [online, carregado]);
-
   function criarPedido() {
     if (!carregado) return;
     const prato = pratos.find((d) => d.id === pratoId);
     if (!prato) return;
-
     const novo: Order = {
       id: String(Date.now()),
       dishId: prato.id,
@@ -169,12 +169,16 @@ export default function PedidosScreen() {
       status: "received",
       createdAt: new Date().toISOString(),
       isSynced: Platform.OS === "web" ? false : online,
+      priority: isPro,
     };
-
     setPedidos((atuais) => [novo, ...atuais]);
     setQuantidade(1);
+    if (Platform.OS === "web") {
+      if (typeof navigator.vibrate === "function") navigator.vibrate(100);
+    } else {
+      Vibration.vibrate(100);
+    }
   }
-
   function avancarPedido(id: string) {
     if (!carregado) return;
     setPedidos((atuais) =>
@@ -190,22 +194,25 @@ export default function PedidosScreen() {
       }),
     );
   }
-
   const listaPedidos = pedidos.filter((p) =>
     aba === "ativos" ? p.status !== "delivered" : p.status === "delivered",
   );
-
+  if (aba === "ativos") {
+    listaPedidos.sort(
+      (a, b) =>
+        Number(!!b.priority) - Number(!!a.priority) ||
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }
   const listaPratos = pratos.filter((d) =>
     aba === "salvos" ? favoritos.includes(d.id) : cupons.includes(d.id),
   );
-
   return (
     <SafeAreaView style={styles.tela} edges={["top"]}>
       <Text style={styles.titulo}>Meus Pedidos</Text>
       <Text style={styles.subtitulo}>
         {online ? "Conectado" : "Sem internet: seus pedidos serão salvos"}
       </Text>
-
       <View style={styles.abas}>
         {(["ativos", "historico", "salvos", "cupons"] as Aba[]).map((item) => (
           <Pressable
@@ -225,7 +232,6 @@ export default function PedidosScreen() {
           </Pressable>
         ))}
       </View>
-
       {aba === "ativos" || aba === "historico" ? (
         <FlatList
           data={listaPedidos}
@@ -247,6 +253,9 @@ export default function PedidosScreen() {
             aba === "ativos" ? (
               <View style={styles.novoPedido}>
                 <Text style={styles.nome}>Novo pedido (teste)</Text>
+                <Text style={styles.destaque}>
+                  {isPro ? "PRO: preparo prioritário" : "Free: preparo normal"}
+                </Text>
                 {pratos.map((prato) => (
                   <Pressable
                     key={prato.id}
@@ -326,7 +335,6 @@ export default function PedidosScreen() {
     </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: Colors.background },
   titulo: {
