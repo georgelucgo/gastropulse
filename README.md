@@ -193,7 +193,7 @@ O relatório ainda indica oportunidades de melhoria na execução de JavaScript,
 
 O vídeo apresenta o uso do GastroPulse: navegação, busca e carrossel, plano Free/PRO, zoom, compartilhamento, vibração, CRUD com câmera, pedidos offline, instalação da PWA e resultados do Lighthouse.
 
-**[Assistir ao vídeo de demonstração do GastroPulse](COLE_AQUI_O_LINK_DO_VIDEO)**
+**[Assistir ao vídeo de demonstração do GastroPulse](https://youtube.com/shorts/UYGFGR6VNZE)**
 
 ## Limitações
 
