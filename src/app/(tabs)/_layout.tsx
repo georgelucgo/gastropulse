@@ -3,8 +3,12 @@ import { Tabs } from "expo-router";
 import { Platform } from "react-native";
 import { Home, ShoppingBag, Settings } from "lucide-react-native";
 import { Colors } from "@/constants/theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  // Android edge-to-edge: reserve the system navigation area below the tabs.
+  const espacoInferior = Platform.OS === "web" ? 8 : Math.max(insets.bottom, Platform.OS === "android" ? 24 : 14);
   return (
     <Tabs
       screenOptions={{
@@ -15,9 +19,9 @@ export default function TabsLayout() {
           backgroundColor: Colors.surface,
           borderTopColor: Colors.border,
           borderTopWidth: 1,
-          height: Platform.OS === "ios" ? 86 : 76,
-          paddingBottom: Platform.OS === "ios" ? 28 : 14,
-          paddingTop: 8,
+          height: 56 + espacoInferior,
+          paddingBottom: espacoInferior,
+          paddingTop: 6,
           elevation: 0,
         },
         tabBarLabelStyle: {

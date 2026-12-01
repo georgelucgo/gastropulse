@@ -1,5 +1,6 @@
 import { Colors } from "@/constants/theme";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Crown } from "lucide-react-native";
 
 type ProModalProps = {
   visible: boolean;
@@ -22,7 +23,7 @@ export default function ProModal({
     >
       <View style={styles.fundo}>
         <View style={styles.caixa}>
-          <Text style={styles.titulo}>👑 GastroPulse Pass</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Crown size={25} color={Colors.primary} /><Text style={styles.titulo}>GastroPulse Pass</Text></View>
           <Text style={styles.texto}>
             Cupons ilimitados, zoom das fotos, informações nutricionais e
             prioridade nos pedidos.

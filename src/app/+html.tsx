@@ -11,10 +11,15 @@ export default function Root({ children }: PropsWithChildren) {
   return (
     <html lang="pt-BR" {...htmlAttributes}>
       <head>
+        <title>GastroPulse | Descubra pratos perto de você</title>
+        <meta
+          name="description"
+          content="Explore pratos e restaurantes próximos, salve favoritos, resgate cupons e acompanhe pedidos pelo GastroPulse."
+        />
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
 
-        <meta name="theme-color" content="#208AEF" />
+        <meta name="theme-color" content="#E94E1B" />
 
         <link rel="manifest" href="/manifest.json" />
 

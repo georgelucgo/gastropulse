@@ -10,7 +10,8 @@ import * as ImageManipulator from "expo-image-manipulator";
 import { Colors } from "@/constants/theme";
 import { CATEGORIES } from "@/data/mockDishes";
 import { carregarPratos, salvarPratos } from "@/data/cardapioStorage";
-import type { Dish } from "@/types/dish";
+import type { Dish, NutritionalInfo } from "@/types/dish";
+import { Camera, Images, Plus } from "lucide-react-native";
 
 export default function GestaoScreen() {
   const [pratos, setPratos] = useState<Dish[]>([]);
@@ -26,11 +27,17 @@ export default function GestaoScreen() {
   const [preco, setPreco] = useState("");
   const [tempo, setTempo] = useState("");
   const [endereco, setEndereco] = useState("");
+  const [calorias, setCalorias] = useState("");
+  const [carboidratos, setCarboidratos] = useState("");
+  const [proteinas, setProteinas] = useState("");
+  const [gorduras, setGorduras] = useState("");
+  const [alergenos, setAlergenos] = useState("");
   const [imagem, setImagem] = useState<string | number | null>(null);
 
   const [cameraAberta, setCameraAberta] = useState(false);
   const [cameraPronta, setCameraPronta] = useState(false);
   const camera = useRef<CameraView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [permissao, pedirPermissao] = useCameraPermissions();
 
   useFocusEffect(useCallback(() => {
@@ -49,6 +56,11 @@ export default function GestaoScreen() {
     setPreco("");
     setTempo("");
     setEndereco("");
+    setCalorias("");
+    setCarboidratos("");
+    setProteinas("");
+    setGorduras("");
+    setAlergenos("");
     setImagem(null);
     setErro("");
     setMostrarFormulario(false);
@@ -61,6 +73,12 @@ export default function GestaoScreen() {
     setMostrarFormulario(true);
   }
 
+  // Remove as unidades para preencher os campos numéricos na edição.
+  function numeroParaInput(valor?: string) {
+    if (!valor || valor === "Não informado") return "";
+    return valor.replace(/\s*(kcal|g)\s*$/i, "");
+  }
+
   function editarPrato(prato: Dish) {
     setEditandoId(prato.id);
     setNome(prato.name);
@@ -69,9 +87,18 @@ export default function GestaoScreen() {
     setPreco(String(prato.price).replace(".", ","));
     setTempo(prato.prepTime.replace(/[^0-9].*$/, ""));
     setEndereco(prato.address || "");
+    // Na edição mostramos só os valores; a unidade volta ao salvar.
+    setCalorias(numeroParaInput(prato.nutritionalInfo?.calories));
+    setCarboidratos(numeroParaInput(prato.nutritionalInfo?.carbs));
+    setProteinas(numeroParaInput(prato.nutritionalInfo?.protein));
+    setGorduras(numeroParaInput(prato.nutritionalInfo?.fat));
+    setAlergenos(prato.nutritionalInfo?.allergens.join(", ") ?? "");
     setImagem(prato.image);
     setErro("");
     setMostrarFormulario(true);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
   }
 
   // Reduz a foto para não armazenar imagens muito grandes.
@@ -79,13 +106,14 @@ export default function GestaoScreen() {
     try {
       const foto = await ImageManipulator.manipulateAsync(
         uri,
-        [{ resize: { width: 450 } }],
-        { compress: 0.5, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+        [{ resize: { width: 1200 } }],
+        { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG, base64: true }
       );
       if (!foto.base64) throw new Error("Foto sem dados");
       setImagem(`data:image/jpeg;base64,${foto.base64}`);
       setErro("");
-    } catch {
+    } catch (erro) {
+      console.error("Falha ao processar imagem:", erro);
       setErro("Não foi possível preparar esta foto. Tente outra.");
     }
   }
@@ -99,7 +127,8 @@ export default function GestaoScreen() {
       if (!resultado.canceled) {
         await prepararFoto(resultado.assets[0].uri);
       }
-    } catch {
+    } catch (erro) {
+      console.error("Falha ao abrir galeria:", erro);
       setErro("Não foi possível abrir a galeria.");
     }
   }
@@ -123,7 +152,8 @@ export default function GestaoScreen() {
         await prepararFoto(foto.uri);
         setCameraAberta(false);
       }
-    } catch {
+    } catch (erro) {
+      console.error("Falha na captura da foto:", erro);
       setErro("Não foi possível tirar a foto.");
     }
   }
@@ -131,13 +161,37 @@ export default function GestaoScreen() {
   async function salvar() {
     const valor = Number(preco.replace(",", "."));
     const minutos = Number(tempo);
-    if (!nome.trim() || !restaurante.trim() || !endereco.trim() ||
+    if (!nome.trim() || !restaurante.trim() || (!editandoId && !endereco.trim()) ||
         imagem === null || !preco.trim() || !tempo.trim() ||
         !Number.isFinite(valor) || valor <= 0 ||
         !Number.isInteger(minutos) || minutos <= 0) {
       setErro("Preencha todos os campos corretamente e adicione uma foto.");
       return;
     }
+
+    // As informações nutricionais são opcionais, mas números preenchidos devem ser válidos.
+    const valoresNutricionais = [calorias, carboidratos, proteinas, gorduras];
+    const temNutricao = valoresNutricionais.some(valor => valor.trim() !== "") || alergenos.trim() !== "";
+    const numericosValidos = valoresNutricionais.every(valor =>
+      valor.trim() === "" || (Number.isFinite(Number(valor.replace(",", "."))) && Number(valor.replace(",", ".")) >= 0)
+    );
+    if (!numericosValidos) {
+      setErro("Nas informações nutricionais, use apenas números iguais ou maiores que zero.");
+      return;
+    }
+
+    function comUnidade(valor: string, unidade: string) {
+      if (!valor.trim()) return "Não informado";
+      return `${Number(valor.replace(",", ".")).toString().replace(".", ",")} ${unidade}`;
+    }
+
+    const nutritionalInfo: NutritionalInfo | undefined = temNutricao ? {
+      calories: comUnidade(calorias, "kcal"),
+      carbs: comUnidade(carboidratos, "g"),
+      protein: comUnidade(proteinas, "g"),
+      fat: comUnidade(gorduras, "g"),
+      allergens: alergenos.split(/[,;]+/).map(item => item.trim()).filter(Boolean),
+    } : undefined;
 
     const original = pratos.find(item => item.id === editandoId);
     const prato: Dish = {
@@ -153,6 +207,7 @@ export default function GestaoScreen() {
       image: imagem,
       gallery: original?.image === imagem ? original?.gallery : [imagem],
       description: original?.description || "Prato cadastrado no GastroPulse.",
+      nutritionalInfo,
     };
 
     const atualizados = editandoId
@@ -163,8 +218,9 @@ export default function GestaoScreen() {
       await salvarPratos(atualizados);
       setPratos(atualizados);
       limparFormulario();
-    } catch {
-      setErro("Não foi possível salvar. Verifique o espaço de armazenamento.");
+    } catch (erro) {
+      console.error("Falha ao salvar prato:", erro);
+      setErro("Não foi possível salvar. Veja o erro no console do navegador.");
     }
   }
 
@@ -174,20 +230,21 @@ export default function GestaoScreen() {
       await salvarPratos(atualizados);
       setPratos(atualizados);
       setExcluirId(null);
-    } catch {
-      setErro("Não foi possível excluir o prato.");
+    } catch (erro) {
+      console.error("Falha ao excluir prato:", erro);
+      setErro("Não foi possível excluir o prato. Veja o console do navegador.");
     }
   }
 
   return (
     <SafeAreaView style={styles.tela} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.conteudo}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.conteudo}>
         <Text style={styles.titulo}>Gerenciar Cardápio</Text>
         <Text style={styles.subtitulo}>Cadastre, edite e exclua pratos.</Text>
         {!carregado && <Text style={styles.cinza}>Carregando cardápio...</Text>}
 
         <Pressable style={styles.botao} onPress={novoPrato} disabled={!carregado}>
-          <Text style={styles.botaoTexto}>+ Novo prato</Text>
+          <View style={styles.botaoComIcone}><Plus size={17} color="white" /><Text style={styles.botaoTexto}>Novo prato</Text></View>
         </Pressable>
 
         {mostrarFormulario && (
@@ -208,16 +265,24 @@ export default function GestaoScreen() {
             <TextInput style={styles.input} placeholder="Tempo de preparo em minutos" value={tempo} onChangeText={setTempo} keyboardType="number-pad" />
             <TextInput style={styles.input} placeholder="Endereço do estabelecimento" value={endereco} onChangeText={setEndereco} />
 
+            <Text style={styles.secao}>Informações nutricionais (opcional)</Text>
+            <Text style={styles.ajuda}>Preencha os dados que souber. Eles serão exibidos nos detalhes para usuários PRO.</Text>
+            <TextInput style={styles.input} placeholder="Calorias (kcal) — ex.: 680" value={calorias} onChangeText={setCalorias} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} placeholder="Carboidratos (g) — ex.: 46" value={carboidratos} onChangeText={setCarboidratos} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} placeholder="Proteínas (g) — ex.: 38" value={proteinas} onChangeText={setProteinas} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} placeholder="Gorduras (g) — ex.: 29" value={gorduras} onChangeText={setGorduras} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} placeholder="Alérgenos (separados por vírgula) — ex.: glúten, leite" value={alergenos} onChangeText={setAlergenos} />
+
             <Text style={styles.label}>Foto do prato</Text>
             {imagem !== null && (
               <Image source={typeof imagem === "string" ? { uri: imagem } : imagem} style={styles.fotoPreview} />
             )}
             <View style={styles.linhaBotoes}>
               <Pressable style={styles.botaoSecundario} onPress={abrirCamera}>
-                <Text style={styles.textoSecundario}>📷 Câmera</Text>
+                <View style={styles.botaoComIcone}><Camera size={16} color={Colors.primary} /><Text style={styles.textoSecundario}>Câmera</Text></View>
               </Pressable>
               <Pressable style={styles.botaoSecundario} onPress={abrirGaleria}>
-                <Text style={styles.textoSecundario}>🖼 Galeria</Text>
+                <View style={styles.botaoComIcone}><Images size={16} color={Colors.primary} /><Text style={styles.textoSecundario}>Galeria</Text></View>
               </Pressable>
             </View>
 
@@ -288,6 +353,7 @@ const styles = StyleSheet.create({
   titulo: { fontSize: 24, fontWeight: "800", color: Colors.text, marginBottom: 4 },
   subtitulo: { color: Colors.textSecondary, fontSize: 13, marginBottom: 18 },
   secao: { fontSize: 18, fontWeight: "800", color: Colors.text, marginTop: 15, marginBottom: 12 },
+  ajuda: { fontSize: 12, color: Colors.textSecondary, lineHeight: 18, marginBottom: 12 },
   card: { backgroundColor: "white", borderRadius: 16, borderWidth: 1, borderColor: Colors.border, padding: 14, marginBottom: 14 },
   nome: { fontSize: 15, color: Colors.text, fontWeight: "700" },
   cinza: { fontSize: 12, color: Colors.textSecondary, marginTop: 5 },
@@ -302,6 +368,7 @@ const styles = StyleSheet.create({
   botaoSecundario: { paddingVertical: 12, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", borderWidth: 1, borderColor: Colors.border, flex: 1 },
   textoSecundario: { color: Colors.primary, fontWeight: "700", fontSize: 13 },
   linhaBotoes: { flexDirection: "row", gap: 8, marginTop: 12 },
+  botaoComIcone: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   linhaPrato: { flexDirection: "row", gap: 12, marginBottom: 8 },
   miniFoto: { width: 90, height: 90, borderRadius: 12 },
   fotoPreview: { width: "100%", height: 180, borderRadius: 12, marginTop: 8 },

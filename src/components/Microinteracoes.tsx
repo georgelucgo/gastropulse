@@ -62,6 +62,7 @@ export function TiltCard({
 
 // Faixa luminosa que atravessa o esqueleto durante o carregamento.
 export function Shimmer({ largura }: { largura: number }) {
+  const larguraSegura = Math.max(1, largura); // Evita SVG com width negativo durante montagem da web.
   const animacao = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
@@ -78,7 +79,7 @@ export function Shimmer({ largura }: { largura: number }) {
     <View
       accessibilityLabel="Carregando"
       style={{
-        width: largura,
+        width: larguraSegura,
         height: 320,
         borderRadius: 18,
         backgroundColor: "#e2e8f0",
@@ -113,14 +114,14 @@ export function Shimmer({ largura }: { largura: number }) {
               {
                 translateX: animacao.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [-largura, largura],
+                  outputRange: [-larguraSegura, larguraSegura],
                 }),
               },
             ],
           },
         ]}
       >
-        <Svg width={largura} height="100%">
+        <Svg width={larguraSegura} height="100%">
           <Defs>
             <LinearGradient id="brilho" x1="0%" y1="0%" x2="100%" y2="0%">
               <Stop offset="0" stopColor="white" stopOpacity={0} />

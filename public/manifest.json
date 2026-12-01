@@ -6,8 +6,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FFFFFF",
-  "theme_color": "#208AEF",
+  "background_color": "#FDF9F5",
+  "theme_color": "#E94E1B",
   "icons": [
     {
       "src": "/pwa-192.png",
@@ -17,7 +17,25 @@
     {
       "src": "/pwa-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explorar pratos",
+      "short_name": "Explorar",
+      "url": "/"
+    },
+    {
+      "name": "Meus Pedidos",
+      "short_name": "Pedidos",
+      "url": "/pedidos"
+    },
+    {
+      "name": "Gestão do Cardápio",
+      "short_name": "Gestão",
+      "url": "/gestao"
     }
   ]
 }

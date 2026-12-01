@@ -1,4 +1,4 @@
-const CACHE_NAME = "gastropulse-v11";
+const CACHE_NAME = "gastropulse-v12";
 
 const FILES_TO_CACHE = [
   "/",
@@ -10,35 +10,41 @@ const FILES_TO_CACHE = [
   "/pwa-512.png",
 ];
 
-async function cachearScripts(cache, pagina) {
-  const response = await cache.match(pagina);
+// Faz o pré-cache sem impedir a instalação caso uma rota ou arquivo falhe.
+async function cachearPagina(cache, pagina) {
+  try {
+    const resposta = await fetch(pagina);
+    if (!resposta.ok) return;
+    await cache.put(pagina, resposta.clone());
+    if (!resposta.headers.get("content-type")?.includes("text/html")) return;
 
-  if (!response) return;
+    const html = await resposta.text();
+    const arquivos = [
+      ...html.matchAll(/<script[^>]*src=["']([^"']+)["']/gi),
+      ...html.matchAll(/<link[^>]*href=["']([^"']+)["']/gi),
+    ]
+      .map((item) => item[1])
+      .filter((url) => url.startsWith("/_expo/"));
 
-  const html = await response.text();
-
-  const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
-
-  const arquivos = scripts
-    .map((script) => script[1])
-    .filter((src) => src.startsWith("/_expo/"));
-
-  await cache.addAll(arquivos);
+    await Promise.all(arquivos.map(async (arquivo) => {
+      try {
+        const recurso = await fetch(arquivo);
+        if (recurso.ok) await cache.put(arquivo, recurso);
+      } catch (erro) {
+        console.warn("Falha no pré-cache:", arquivo, erro);
+      }
+    }));
+  } catch (erro) {
+    console.warn("Não foi possível pré-cachear:", pagina, erro);
+  }
 }
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
-
-      await cache.addAll(FILES_TO_CACHE);
-
-      await cachearScripts(cache, "/");
-      await cachearScripts(cache, "/pedidos");
-      await cachearScripts(cache, "/gestao");
-
-      await self.skipWaiting();
-    })(),
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.all(FILES_TO_CACHE.map((pagina) => cachearPagina(cache, pagina)));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
@@ -164,13 +170,16 @@ self.addEventListener("fetch", (event) => {
 
 function abrirBancoPedidos() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("gastropulse", 1);
+    const request = indexedDB.open("gastropulse", 2);
 
     request.onupgradeneeded = () => {
       const db = request.result;
 
       if (!db.objectStoreNames.contains("pedidos")) {
         db.createObjectStore("pedidos");
+      }
+      if (!db.objectStoreNames.contains("cardapio")) {
+        db.createObjectStore("cardapio");
       }
     };
 

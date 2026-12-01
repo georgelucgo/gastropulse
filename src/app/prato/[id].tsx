@@ -1,5 +1,7 @@
 import { Shimmer, concluirTransicao } from "@/components/Microinteracoes";
 import ProModal from "@/components/ProModal";
+import ZoomFoto from "@/components/ZoomFoto";
+import { vibrar } from "@/utils/haptics";
 import { Colors } from "@/constants/theme";
 import { carregarPratos } from "@/data/cardapioStorage";
 import { MOCK_DISHES } from "@/data/mockDishes";
@@ -7,10 +9,11 @@ import type { Dish } from "@/types/dish";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { ArrowLeft, Clock3, Heart, LockKeyhole, MapPin, Share2, ZoomIn } from "lucide-react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Alert,
   Image,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -32,7 +35,6 @@ export default function DetalhePrato() {
   const [modalAberto, setModalAberto] = useState(false);
   const [fotoAtual, setFotoAtual] = useState(0);
   const [zoomAberto, setZoomAberto] = useState(false);
-  const [zoom, setZoom] = useState(1);
   const [aviso, setAviso] = useState("");
 
   useEffect(() => {
@@ -64,20 +66,20 @@ export default function DetalhePrato() {
 
   if (carregando) {
     return (
-      <View style={styles.tela}>
+      <SafeAreaView style={styles.tela} edges={["top", "bottom"]}>
         <Shimmer largura={width} />
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (!prato) {
     return (
-      <View style={styles.tela}>
+      <SafeAreaView style={styles.tela} edges={["top", "bottom"]}>
         <Text style={styles.titulo}>Prato não encontrado.</Text>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.botaoClaro}>Voltar</Text>
         </Pressable>
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -94,6 +96,7 @@ export default function DetalhePrato() {
       : [...ids, prato.id];
     await AsyncStorage.setItem("gp_favoritos", JSON.stringify(novos));
     setFavorito(novos.includes(prato.id));
+    void vibrar();
   }
 
   async function compartilhar() {
@@ -127,14 +130,16 @@ export default function DetalhePrato() {
   }
 
   return (
-    <View style={styles.tela}>
+    <SafeAreaView style={styles.tela} edges={["top", "bottom"]}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={styles.barra}>
-          <Pressable onPress={() => router.back()}>
-            <Text style={styles.voltar}>‹ Voltar</Text>
+          <Pressable onPress={() => router.back()} style={styles.botaoCabecalho}>
+            <ArrowLeft size={18} color={Colors.primary} />
+            <Text style={styles.voltar}>Voltar</Text>
           </Pressable>
-          <Pressable onPress={compartilhar}>
-            <Text style={styles.voltar}>Compartilhar ↗</Text>
+          <Pressable onPress={compartilhar} style={styles.botaoCabecalho}>
+            <Share2 size={17} color={Colors.primary} />
+            <Text style={styles.voltar}>Compartilhar</Text>
           </Pressable>
         </View>
 
@@ -149,13 +154,26 @@ export default function DetalhePrato() {
           scrollEventThrottle={100}
         >
           {fotos.map((foto, index) => (
-            <Image
+            <Pressable
               key={index}
-              nativeID={index === 0 ? `foto-detalhe-${id}` : undefined}
-              source={typeof foto === "string" ? { uri: foto } : foto}
-              style={{ width, height: 280 }}
-              resizeMode="cover"
-            />
+              accessibilityRole="button"
+              accessibilityLabel={isPro ? "Ampliar foto" : "Zoom exclusivo PRO"}
+              onPress={() => {
+                if (!isPro) {
+                  setModalAberto(true);
+                  return;
+                }
+                setFotoAtual(index);
+                setZoomAberto(true);
+              }}
+            >
+              <Image
+                nativeID={index === 0 ? `foto-detalhe-${id}` : undefined}
+                source={typeof foto === "string" ? { uri: foto } : foto}
+                style={{ width, height: 280 }}
+                resizeMode="cover"
+              />
+            </Pressable>
           ))}
         </ScrollView>
         {fotos.length > 1 && (
@@ -164,40 +182,27 @@ export default function DetalhePrato() {
           </Text>
         )}
 
-        <Pressable
-          style={[styles.botaoBorda, { marginHorizontal: 20 }]}
-          onPress={() => {
-            if (!isPro) {
-              setModalAberto(true);
-              return;
-            }
-            setZoom(1);
-            setZoomAberto(true);
-          }}
-        >
-          <Text style={styles.botaoClaro}>
-            🔍 {isPro ? "Ampliar foto" : "Zoom exclusivo PRO"}
-          </Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, marginVertical: 10 }}>
+          {isPro ? <ZoomIn size={15} color={Colors.textSecondary} /> : <LockKeyhole size={15} color={Colors.textSecondary} />}
+          <Text style={styles.cinza}>{isPro ? "Toque na foto para ampliar" : "Toque na foto para desbloquear o zoom PRO"}</Text>
+        </View>
         <View style={styles.conteudo}>
           <Text style={styles.titulo}>{prato.name}</Text>
           <Text style={styles.cinza}>
             {prato.restaurant} • {prato.distance}
           </Text>
           {prato.address && (
-            <Text style={styles.cinza}>📍 {prato.address}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><MapPin size={16} color={Colors.textSecondary} /><Text style={styles.cinza}>{prato.address}</Text></View>
           )}
           <View style={styles.linha}>
             <Text style={styles.preco}>
               R$ {prato.price.toFixed(2).replace(".", ",")}
             </Text>
-            <Text style={styles.cinza}>⏱ {prato.prepTime}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Clock3 size={16} color={Colors.textSecondary} /><Text style={styles.cinza}>{prato.prepTime}</Text></View>
           </View>
 
           <Pressable onPress={favoritar} style={styles.botaoBorda}>
-            <Text style={styles.botaoClaro}>
-              {favorito ? "♥ Remover dos favoritos" : "♡ Salvar nos favoritos"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Heart size={17} color={Colors.primary} fill={favorito ? Colors.primary : "none"} /><Text style={styles.botaoClaro}>{favorito ? "Remover dos favoritos" : "Salvar nos favoritos"}</Text></View>
           </Pressable>
           <Text style={styles.descricao}>{prato.description}</Text>
 
@@ -218,19 +223,17 @@ export default function DetalhePrato() {
                   Gorduras: {prato.nutritionalInfo.fat}
                 </Text>
                 <Text style={styles.cinza}>
-                  Alérgenos: {prato.nutritionalInfo.allergens.join(", ")}
+                  Alérgenos: {prato.nutritionalInfo.allergens.join(", ") || "Não informado"}
                 </Text>
               </View>
             ) : (
               <Text style={styles.cinza}>
-                Dados nutricionais não disponíveis.
+                Informações nutricionais não cadastradas para este prato.
               </Text>
             )}
-            {!isPro && (
+            {!isPro && prato.nutritionalInfo && (
               <View style={styles.bloqueio}>
-                <Text style={styles.bloqueioTexto}>
-                  🔒 Exclusivo GastroPulse Pass
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><LockKeyhole size={17} color={Colors.text} /><Text style={styles.bloqueioTexto}>Exclusivo GastroPulse Pass</Text></View>
                 <Pressable
                   style={styles.botao}
                   onPress={() => setModalAberto(true)}
@@ -242,52 +245,17 @@ export default function DetalhePrato() {
           </View>
         </View>
       </ScrollView>
-      <Modal
+      <ZoomFoto
         visible={zoomAberto}
-        onRequestClose={() => setZoomAberto(false)}
-        animationType="fade"
-      >
-        <View style={{ flex: 1, backgroundColor: "#111", paddingTop: 35 }}>
-          <View style={styles.barra}>
-            <Pressable onPress={() => setZoomAberto(false)}>
-              <Text style={{ color: "white" }}>Fechar</Text>
-            </Pressable>
-            <Pressable onPress={() => setZoom((z) => Math.max(1, z - 0.5))}>
-              <Text style={{ color: "white" }}>− Zoom</Text>
-            </Pressable>
-            <Pressable onPress={() => setZoom((z) => Math.min(3, z + 0.5))}>
-              <Text style={{ color: "white" }}>+ Zoom</Text>
-            </Pressable>
-          </View>
-          <ScrollView>
-            <ScrollView horizontal>
-              <Image
-                source={
-                  typeof fotos[
-                    Math.min(fotos.length - 1, Math.max(0, fotoAtual))
-                  ] === "string"
-                    ? {
-                        uri: fotos[
-                          Math.min(fotos.length - 1, Math.max(0, fotoAtual))
-                        ] as string,
-                      }
-                    : (fotos[
-                        Math.min(fotos.length - 1, Math.max(0, fotoAtual))
-                      ] as number)
-                }
-                style={{ width: width * zoom, height: 400 * zoom }}
-                resizeMode="contain"
-              />
-            </ScrollView>
-          </ScrollView>
-        </View>
-      </Modal>
+        onClose={() => setZoomAberto(false)}
+        foto={fotos[Math.min(fotos.length - 1, Math.max(0, fotoAtual))]}
+      />
       <ProModal
         visible={modalAberto}
         onClose={() => setModalAberto(false)}
         onActivate={ativarPro}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -297,8 +265,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingVertical: 12,
   },
+  botaoCabecalho: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8 },
   voltar: { color: Colors.primary, fontSize: 15, fontWeight: "700" },
   contador: {
     textAlign: "center",

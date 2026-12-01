@@ -5,6 +5,7 @@ import {
   abrirDetalhes,
 } from "@/components/Microinteracoes";
 import ProModal from "@/components/ProModal";
+import { vibrar, vibrarErro } from "@/utils/haptics";
 import { Colors } from "@/constants/theme";
 import { carregarPratos } from "@/data/cardapioStorage";
 import { CATEGORIES, MOCK_DISHES } from "@/data/mockDishes";
@@ -27,9 +28,11 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ChefHat, Crown, Clock3, Ticket, Heart, Check } from "lucide-react-native";
 export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const larguraCard = Math.max(1, Math.min(width - 56, 340));
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState("near_you");
   const [pratos, setPratos] = useState<Dish[]>(MOCK_DISHES);
@@ -129,6 +132,7 @@ export default function HomeScreen() {
       item.id === prato.id ? { ...item, isFavorite: !item.isFavorite } : item,
     );
     setPratos(alterados);
+    void vibrar();
     const ids = alterados
       .filter((item) => item.isFavorite)
       .map((item) => item.id);
@@ -136,15 +140,18 @@ export default function HomeScreen() {
   }
   async function resgatarCupom(prato: Dish) {
     if (cupons.includes(prato.id)) {
+      void vibrarErro();
       Alert.alert("Cupom já resgatado", "Você já resgatou este cupom hoje.");
       return;
     }
     if (!isPro && cupons.length >= 2) {
+      void vibrarErro();
       setModalAberto(true);
       return;
     }
     const novos = [...cupons, prato.id];
     setCupons(novos);
+    void vibrar();
     await AsyncStorage.setItem(
       "gp_cupons",
       JSON.stringify({ data: new Date().toDateString(), ids: novos }),
@@ -170,20 +177,20 @@ export default function HomeScreen() {
           ) : undefined
         }
       >
-        <View {...(Platform.OS === "web" ? gesto.panHandlers : {})}>
-          <Pressable onPress={atualizar} accessibilityRole="button">
-            <RefreshIndicator ativo={atualizando} progresso={puxando} />
-          </Pressable>
-        </View>
+        {Platform.OS === "web" && (
+          <View {...gesto.panHandlers}>
+            <Pressable onPress={atualizar} accessibilityRole="button">
+              <RefreshIndicator ativo={atualizando} progresso={puxando} />
+            </Pressable>
+          </View>
+        )}
         <View style={styles.cabecalho}>
-          <Text style={styles.logo}>🍽 GastroPulse</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><ChefHat size={25} color={Colors.primary} /><Text style={styles.logo}>GastroPulse</Text></View>
           <Pressable onPress={() => setModalAberto(true)} style={styles.pass}>
-            <Text style={styles.passTexto}>
-              {isPro ? "👑 PRO ativo" : "👑 Seja PRO"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Crown size={15} color={Colors.primary} /><Text style={styles.passTexto}>{isPro ? "PRO ativo" : "Seja PRO"}</Text></View>
           </Pressable>
         </View>
-        <Text style={styles.saudacao}>Olá! 👋</Text>
+        <Text style={styles.saudacao}>Olá!</Text>
         <Text style={styles.subtitulo}>O que você quer comer hoje?</Text>
         <TextInput
           style={styles.busca}
@@ -220,16 +227,18 @@ export default function HomeScreen() {
         <Text style={styles.secao}>Pratos em destaque</Text>
         <ScrollView
           horizontal
+          snapToInterval={larguraCard + 12}
+          decelerationRate="fast"
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cards}
         >
           {carregando ? (
-            <Shimmer largura={Math.min(width - 56, 340)} />
+            <Shimmer largura={larguraCard} />
           ) : (
             filtrados.map((prato) => (
               <TiltCard
                 key={prato.id}
-                style={[styles.card, { width: Math.min(width - 56, 340) }]}
+                style={[styles.card, { width: larguraCard }]}
               >
                 <Pressable
                   onPress={() =>
@@ -255,7 +264,7 @@ export default function HomeScreen() {
                     <Text style={styles.cinza}>
                       {prato.restaurant} • {prato.distance}
                     </Text>
-                    <Text style={styles.cinza}>⏱ {prato.prepTime}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Clock3 size={14} color={Colors.textSecondary} /><Text style={styles.cinza}>{prato.prepTime}</Text></View>
                     <Text style={styles.preco}>
                       R$ {prato.price.toFixed(2).replace(".", ",")}
                     </Text>
@@ -266,19 +275,13 @@ export default function HomeScreen() {
                     onPress={() => favoritar(prato)}
                     style={styles.favoritar}
                   >
-                    <Text style={styles.botaoClaro}>
-                      {prato.isFavorite ? "♥ Salvo" : "♡ Favoritar"}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Heart size={15} color={Colors.primary} fill={prato.isFavorite ? Colors.primary : "none"} /><Text style={styles.botaoClaro}>{prato.isFavorite ? "Salvo" : "Favoritar"}</Text></View>
                   </Pressable>
                   <Pressable
                     onPress={() => resgatarCupom(prato)}
                     style={styles.resgatar}
                   >
-                    <Text style={styles.botaoTexto}>
-                      {cupons.includes(prato.id)
-                        ? "✓ Resgatado"
-                        : "Resgatar cupom"}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Check size={15} color="white" /><Text style={styles.botaoTexto}>{cupons.includes(prato.id) ? "Resgatado" : "Resgatar cupom"}</Text></View>
                   </Pressable>
                 </View>
               </TiltCard>
@@ -292,10 +295,7 @@ export default function HomeScreen() {
           style={styles.banner}
           onPress={() => (isPro ? null : setModalAberto(true))}
         >
-          <Text style={styles.bannerTexto}>
-            🎟 Cupons de hoje: {cupons.length}
-            {isPro ? " (ilimitados com PRO)" : "/2 no plano grátis"}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><Ticket size={17} color={Colors.primary} /><Text style={styles.bannerTexto}>Cupons de hoje: {cupons.length}{isPro ? " (ilimitados com PRO)" : "/2 no plano grátis"}</Text></View>
         </Pressable>
       </ScrollView>
       <ProModal
