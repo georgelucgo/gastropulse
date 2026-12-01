@@ -1,25 +1,46 @@
-const CACHE_NAME = "gastropulse-v2";
+const CACHE_NAME = "gastropulse-v7";
 
 const FILES_TO_CACHE = [
   "/",
+  "/pedidos",
+  "/gestao",
   "/offline.html",
   "/manifest.json",
   "/pwa-192.png",
   "/pwa-512.png",
 ];
 
-// Instalação do Service Worker
+async function cachearScripts(cache, pagina) {
+  const response = await cache.match(pagina);
+
+  if (!response) return;
+
+  const html = await response.text();
+
+  const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
+
+  const arquivos = scripts
+    .map((script) => script[1])
+    .filter((src) => src.startsWith("/_expo/"));
+
+  await cache.addAll(arquivos);
+}
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(FILES_TO_CACHE);
-    }),
-  );
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
 
-  self.skipWaiting();
+      await cache.addAll(FILES_TO_CACHE);
+
+      await cachearScripts(cache, "/");
+      await cachearScripts(cache, "/pedidos");
+      await cachearScripts(cache, "/gestao");
+
+      await self.skipWaiting();
+    })(),
+  );
 });
 
-// Remove versões antigas do cache
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -37,7 +58,6 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network First: internet primeiro, cache depois
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
 
@@ -58,7 +78,6 @@ async function networkFirst(request) {
   }
 }
 
-// Cache First: cache primeiro, internet depois
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request);
@@ -80,7 +99,6 @@ async function cacheFirst(request) {
   }
 }
 
-// Stale While Revalidate: usa o cache e atualiza em segundo plano
 function staleWhileRevalidate(event) {
   const request = event.request;
   const cachePromise = caches.open(CACHE_NAME);
@@ -108,7 +126,6 @@ function staleWhileRevalidate(event) {
   });
 }
 
-// Define a estratégia de cada requisição
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -120,14 +137,13 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     return;
   }
+  if (url.pathname === "/api/pedidos") return;
 
-  // Páginas
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request));
     return;
   }
 
-  // Imagens e cardápio
   if (
     request.destination === "image" ||
     url.pathname.startsWith("/api/cardapio")
@@ -136,7 +152,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Arquivos estáticos
   if (
     request.destination === "script" ||
     request.destination === "style" ||
@@ -144,5 +159,117 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/manifest.json"
   ) {
     event.respondWith(cacheFirst(request));
+  }
+});
+
+function abrirBancoPedidos() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("gastropulse", 1);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+
+      if (!db.objectStoreNames.contains("pedidos")) {
+        db.createObjectStore("pedidos");
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function buscarPedidos() {
+  const db = await abrirBancoPedidos();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("pedidos", "readonly");
+    const store = transaction.objectStore("pedidos");
+    const request = store.get("gp_pedidos");
+
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+
+    transaction.oncomplete = () => db.close();
+    transaction.onabort = () => db.close();
+  });
+}
+
+async function marcarSincronizados(ids) {
+  const db = await abrirBancoPedidos();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("pedidos", "readwrite");
+    const store = transaction.objectStore("pedidos");
+    const request = store.get("gp_pedidos");
+
+    request.onsuccess = () => {
+      const pedidos = request.result || [];
+
+      const atualizados = pedidos.map((pedido) =>
+        ids.includes(pedido.id) ? { ...pedido, isSynced: true } : pedido,
+      );
+
+      store.put(atualizados, "gp_pedidos");
+    };
+
+    transaction.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+
+    transaction.onabort = () => {
+      db.close();
+      reject(transaction.error);
+    };
+  });
+}
+
+async function sincronizarPedidos() {
+  const pedidos = await buscarPedidos();
+  const pendentes = pedidos.filter((pedido) => !pedido.isSynced);
+
+  for (const pedido of pendentes) {
+    const response = await fetch("/api/pedidos", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(pedido),
+    });
+
+    if (!response.ok) {
+      throw new Error("Não foi possível sincronizar o pedido");
+    }
+
+    await marcarSincronizados([pedido.id]);
+
+    console.log("Pedido sincronizado:", pedido.id);
+  }
+
+  const clientes = await self.clients.matchAll({
+    type: "window",
+  });
+
+  clientes.forEach((cliente) => {
+    cliente.postMessage({
+      type: "PEDIDOS_SINCRONIZADOS",
+    });
+  });
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === "sincronizar-pedidos") {
+    event.waitUntil(sincronizarPedidos());
+  }
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SINCRONIZAR_PEDIDOS") {
+    event.waitUntil(
+      sincronizarPedidos().catch((erro) => {
+        console.error("Sincronização pendente:", erro);
+      }),
+    );
   }
 });
