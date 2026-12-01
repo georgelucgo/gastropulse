@@ -1,4 +1,4 @@
-const CACHE_NAME = "gastropulse-v7";
+const CACHE_NAME = "gastropulse-v8";
 
 const FILES_TO_CACHE = [
   "/",

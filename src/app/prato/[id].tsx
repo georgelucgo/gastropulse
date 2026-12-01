@@ -1,3 +1,4 @@
+import { Shimmer, concluirTransicao } from "@/components/Microinteracoes";
 import ProModal from "@/components/ProModal";
 import { Colors } from "@/constants/theme";
 import { carregarPratos } from "@/data/cardapioStorage";
@@ -5,7 +6,7 @@ import { MOCK_DISHES } from "@/data/mockDishes";
 import type { Dish } from "@/types/dish";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Alert,
   Image,
@@ -52,10 +53,14 @@ export default function DetalhePrato() {
     carregar();
   }, [id]);
 
+  useLayoutEffect(() => {
+    if (!carregando) concluirTransicao(id);
+  }, [carregando, id]);
+
   if (carregando) {
     return (
       <View style={styles.tela}>
-        <Text style={styles.titulo}>Carregando prato...</Text>
+        <Shimmer largura={width} />
       </View>
     );
   }
@@ -127,6 +132,7 @@ export default function DetalhePrato() {
           {fotos.map((foto, index) => (
             <Image
               key={index}
+              nativeID={index === 0 ? `foto-detalhe-${id}` : undefined}
               source={typeof foto === "string" ? { uri: foto } : foto}
               style={{ width, height: 280 }}
               resizeMode="cover"

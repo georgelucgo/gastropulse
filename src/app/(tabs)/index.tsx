@@ -1,3 +1,9 @@
+import {
+  RefreshIndicator,
+  Shimmer,
+  TiltCard,
+  abrirDetalhes,
+} from "@/components/Microinteracoes";
 import ProModal from "@/components/ProModal";
 import { Colors } from "@/constants/theme";
 import { carregarPratos } from "@/data/cardapioStorage";
@@ -9,7 +15,10 @@ import { useCallback, useState } from "react";
 import {
   Alert,
   Image,
+  PanResponder,
+  Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,7 +27,6 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
 export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -28,6 +36,9 @@ export default function HomeScreen() {
   const [cupons, setCupons] = useState<string[]>([]);
   const [isPro, setIsPro] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+  const [atualizando, setAtualizando] = useState(false);
+  const [puxando, setPuxando] = useState(0);
 
   // Sempre que voltar para a Home, carrega favoritos, cupons e plano salvos.
   useFocusEffect(
@@ -59,6 +70,8 @@ export default function HomeScreen() {
           setIsPro(proSalvo === "true");
         } catch (erro) {
           console.log("Erro ao carregar Home", erro);
+        } finally {
+          if (ativo) setCarregando(false);
         }
       }
       carregar();
@@ -67,6 +80,40 @@ export default function HomeScreen() {
       };
     }, []),
   );
+  async function atualizar() {
+    if (atualizando) return;
+    setAtualizando(true);
+    try {
+      const [cardapio, salvos] = await Promise.all([
+        carregarPratos(),
+        AsyncStorage.getItem("gp_favoritos"),
+      ]);
+      const ids: string[] | null = salvos ? JSON.parse(salvos) : null;
+      setPratos(
+        cardapio.map((p) => ({
+          ...p,
+          isFavorite: ids ? ids.includes(p.id) : p.isFavorite,
+        })),
+      );
+    } catch (erro) {
+      console.log("Erro ao atualizar", erro);
+    } finally {
+      setAtualizando(false);
+      setPuxando(0);
+    }
+  }
+
+  // Na Web, o gesto começa na área de atualização, sem bloquear o carrossel.
+  const gesto = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) =>
+      g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_, g) => setPuxando(Math.min(80, Math.max(0, g.dy))),
+    onPanResponderRelease: (_, g) => {
+      setPuxando(0);
+      if (g.dy > 55) void atualizar();
+    },
+    onPanResponderTerminate: () => setPuxando(0),
+  });
 
   const filtrados = pratos.filter((prato) => {
     const termo = busca.toLowerCase();
@@ -77,7 +124,6 @@ export default function HomeScreen() {
       encontrou && (categoria === "near_you" || prato.category === categoria)
     );
   });
-
   async function favoritar(prato: Dish) {
     const alterados = pratos.map((item) =>
       item.id === prato.id ? { ...item, isFavorite: !item.isFavorite } : item,
@@ -88,7 +134,6 @@ export default function HomeScreen() {
       .map((item) => item.id);
     await AsyncStorage.setItem("gp_favoritos", JSON.stringify(ids));
   }
-
   async function resgatarCupom(prato: Dish) {
     if (cupons.includes(prato.id)) {
       Alert.alert("Cupom já resgatado", "Você já resgatou este cupom hoje.");
@@ -109,17 +154,27 @@ export default function HomeScreen() {
       `Seu cupom para ${prato.name} foi salvo em Pedidos > Cupons.`,
     );
   }
-
   async function ativarPro() {
     await AsyncStorage.setItem("gp_pro", "true");
     setIsPro(true);
     setModalAberto(false);
     Alert.alert("PRO ativado", "Demonstração ativada sem cobrança.");
   }
-
   return (
     <SafeAreaView style={styles.tela} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.conteudo}>
+      <ScrollView
+        contentContainerStyle={styles.conteudo}
+        refreshControl={
+          Platform.OS !== "web" ? (
+            <RefreshControl refreshing={atualizando} onRefresh={atualizar} />
+          ) : undefined
+        }
+      >
+        <View {...(Platform.OS === "web" ? gesto.panHandlers : {})}>
+          <Pressable onPress={atualizar} accessibilityRole="button">
+            <RefreshIndicator ativo={atualizando} progresso={puxando} />
+          </Pressable>
+        </View>
         <View style={styles.cabecalho}>
           <Text style={styles.logo}>🍽 GastroPulse</Text>
           <Pressable onPress={() => setModalAberto(true)} style={styles.pass}>
@@ -130,7 +185,6 @@ export default function HomeScreen() {
         </View>
         <Text style={styles.saudacao}>Olá! 👋</Text>
         <Text style={styles.subtitulo}>O que você quer comer hoje?</Text>
-
         <TextInput
           style={styles.busca}
           placeholder="Buscar pratos ou restaurantes..."
@@ -138,7 +192,6 @@ export default function HomeScreen() {
           onChangeText={setBusca}
           placeholderTextColor={Colors.textMuted}
         />
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -164,72 +217,77 @@ export default function HomeScreen() {
             </Pressable>
           ))}
         </ScrollView>
-
         <Text style={styles.secao}>Pratos em destaque</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cards}
         >
-          {filtrados.map((prato) => (
-            <View
-              key={prato.id}
-              style={[styles.card, { width: Math.min(width - 56, 340) }]}
-            >
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: "/prato/[id]",
-                    params: { id: prato.id },
-                  })
-                }
+          {carregando ? (
+            <Shimmer largura={Math.min(width - 56, 340)} />
+          ) : (
+            filtrados.map((prato) => (
+              <TiltCard
+                key={prato.id}
+                style={[styles.card, { width: Math.min(width - 56, 340) }]}
               >
-                <Image
-                  source={
-                    typeof prato.image === "string"
-                      ? { uri: prato.image }
-                      : prato.image
+                <Pressable
+                  onPress={() =>
+                    abrirDetalhes(prato.id, () =>
+                      router.push({
+                        pathname: "/prato/[id]",
+                        params: { id: prato.id },
+                      }),
+                    )
                   }
-                  style={styles.imagem}
-                />
-                <View style={styles.dados}>
-                  <Text style={styles.nome}>{prato.name}</Text>
-                  <Text style={styles.cinza}>
-                    {prato.restaurant} • {prato.distance}
-                  </Text>
-                  <Text style={styles.cinza}>⏱ {prato.prepTime}</Text>
-                  <Text style={styles.preco}>
-                    R$ {prato.price.toFixed(2).replace(".", ",")}
-                  </Text>
+                >
+                  <Image
+                    source={
+                      typeof prato.image === "string"
+                        ? { uri: prato.image }
+                        : prato.image
+                    }
+                    style={styles.imagem}
+                    nativeID={`foto-card-${prato.id}`}
+                  />
+                  <View style={styles.dados}>
+                    <Text style={styles.nome}>{prato.name}</Text>
+                    <Text style={styles.cinza}>
+                      {prato.restaurant} • {prato.distance}
+                    </Text>
+                    <Text style={styles.cinza}>⏱ {prato.prepTime}</Text>
+                    <Text style={styles.preco}>
+                      R$ {prato.price.toFixed(2).replace(".", ",")}
+                    </Text>
+                  </View>
+                </Pressable>
+                <View style={styles.acoes}>
+                  <Pressable
+                    onPress={() => favoritar(prato)}
+                    style={styles.favoritar}
+                  >
+                    <Text style={styles.botaoClaro}>
+                      {prato.isFavorite ? "♥ Salvo" : "♡ Favoritar"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => resgatarCupom(prato)}
+                    style={styles.resgatar}
+                  >
+                    <Text style={styles.botaoTexto}>
+                      {cupons.includes(prato.id)
+                        ? "✓ Resgatado"
+                        : "Resgatar cupom"}
+                    </Text>
+                  </Pressable>
                 </View>
-              </Pressable>
-              <View style={styles.acoes}>
-                <Pressable
-                  onPress={() => favoritar(prato)}
-                  style={styles.favoritar}
-                >
-                  <Text style={styles.botaoClaro}>
-                    {prato.isFavorite ? "♥ Salvo" : "♡ Favoritar"}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => resgatarCupom(prato)}
-                  style={styles.resgatar}
-                >
-                  <Text style={styles.botaoTexto}>
-                    {cupons.includes(prato.id)
-                      ? "✓ Resgatado"
-                      : "Resgatar cupom"}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ))}
+              </TiltCard>
+            ))
+          )}
         </ScrollView>
-        {filtrados.length === 0 && (
+        {!carregando && filtrados.length === 0 && (
           <Text style={styles.vazio}>Nenhum prato encontrado.</Text>
         )}
-
         <Pressable
           style={styles.banner}
           onPress={() => (isPro ? null : setModalAberto(true))}
@@ -248,7 +306,6 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: Colors.background },
   conteudo: { paddingBottom: 32 },
